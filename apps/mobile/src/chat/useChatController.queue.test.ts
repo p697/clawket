@@ -1437,6 +1437,52 @@ describe('useChatController message queue', () => {
     expect(result.current.queuedMessages).toHaveLength(0);
   });
 
+  it('keeps messages written during an outage and sends each once, in order, when it ends', async () => {
+    const adapter = createAdapter('openclaw');
+    const { result, rerender } = renderHook(({ outage }: { outage: boolean }) => useChatController({
+      adapter: adapter as any, debugMode: false, showAgentAvatar: true, outage,
+    }), { initialProps: { outage: true } });
+    act(() => { latestAdapterHandlers().onState?.('offline'); });
+    await typeAndSend(result, 'first');
+    await typeAndSend(result, 'second');
+    expect(adapter.prompt).not.toHaveBeenCalled();
+    expect(result.current.input).toBe('');
+    expect(queuedRows(result).map((row: any) => [row.text, row.delivery])).toEqual([['second', 'queued'], ['first', 'queued']]);
+
+    act(() => { latestAdapterHandlers().onState?.('ready'); });
+    rerender({ outage: false });
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    expect(adapter.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'first' }));
+    // The connection flaps while the first is being answered: nothing goes out twice.
+    rerender({ outage: true });
+    rerender({ outage: false });
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    finishRun(latestAdapterHandlers, 'run-1');
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(2);
+    expect(adapter.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'second' }));
+    expect(result.current.queuedMessages).toHaveLength(0);
+  });
+
+  it('leaves messages that were already paused for review paused when another is written offline', async () => {
+    const adapter = createAdapter('openclaw');
+    const { result, rerender } = renderHook(({ outage }: { outage: boolean }) => useChatController({
+      adapter: adapter as any, debugMode: false, showAgentAvatar: true, outage,
+    }), { initialProps: { outage: false } });
+    act(() => { latestAdapterHandlers().onState?.('ready'); });
+    adapter.prompt.mockImplementationOnce(() => { throw new AdapterError('bridge_offline', 'Offline'); });
+    await typeAndSend(result, 'paused');
+    expect(queuedRows(result).map((row: any) => row.delivery)).toEqual(['held']);
+    rerender({ outage: true });
+    await typeAndSend(result, 'later');
+    rerender({ outage: false });
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    expect(queuedRows(result).map((row: any) => row.delivery)).toEqual(['held', 'held']);
+  });
+
   it('waits for the post-reply history refresh before delivering', async () => {
     const { result, adapter, handlers, rerender } = renderController();
     await typeAndSend(result, 'first');

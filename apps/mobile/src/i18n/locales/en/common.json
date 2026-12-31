@@ -283,5 +283,18 @@
   "Next": "Next",
   "Desktop app": "Desktop app",
   "Command line": "Command line",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "You can keep writing. Messages are sent as soon as it is back.": "You can keep writing. Messages are sent as soon as it is back.",
+  "{{product}} is not running": "{{product}} is not running",
+  "Computer is offline": "Computer is offline",
+  "Last seen {{time}}": "Last seen {{time}}",
+  "Could not reach the computer": "Could not reach the computer",
+  "If it is awake, restart Clawket on it. If that does not help, pair again.": "If it is awake, restart Clawket on it. If that does not help, pair again.",
+  "Open {{product}} on the computer. This page connects by itself.": "Open {{product}} on the computer. This page connects by itself.",
+  "Phone is offline": "Phone is offline",
+  "The computer is on, but {{product}} is not running": "The computer is on, but {{product}} is not running",
+  "The computer may be off, asleep or without internet. Wake it and check.": "The computer may be off, asleep or without internet. Wake it and check.",
+  "To stay reachable, stop it from going to sleep on its own.": "To stay reachable, stop it from going to sleep on its own.",
+  "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "Turn on Wi-Fi or cellular data. Clawket continues by itself.",
+  "Wake the computer and check that it is on the internet.": "Wake the computer and check that it is on the internet."
 }

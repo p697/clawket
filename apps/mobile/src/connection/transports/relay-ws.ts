@@ -6,17 +6,22 @@ import type { WebSocketLike } from './types';
 import { RelayTransferLease, transportNow } from './transfer-lease';
 import { scheduleRequestTimeout } from './request-timeout';
 import { getWebSocketFrameByteLength } from './frame-limit';
+import type { ReachabilityEvidence } from '../reachability';
 
 export const RELAY_CLIENT_PONG_CAPABILITY = 'relay.client-pong.v1';
 export const RELAY_HANDSHAKE_TIMEOUT_MS = 20_000;
 export const RELAY_CLIENT_PING_INTERVAL_MS = 5_000;
 export const RELAY_CLIENT_PING_TIMEOUT_MS = 5_000;
+/** An absent computer is announced on the open socket; this only covers a socket that died unnoticed. */
+export const RELAY_OWNER_ABSENT_RECHECK_MS = 120_000;
 
 export type RelayWsTransportOptions = WebSocketTransportOptions & {
   handshakeTimeoutMs?: number;
   pongCapability?: string;
   tickIntervalMs?: number;
   missedTickTolerance?: number;
+  /** Facts about the computer behind the Relay, for screens that explain an outage. */
+  onReachability?: (evidence: ReachabilityEvidence) => void;
 };
 
 /**
@@ -41,9 +46,13 @@ export class RelayWsTransport extends BaseWebSocketTransport {
   private pendingClientPing: { nonce: string; deadline: number; wallDeadline: number; socket: WebSocketLike | null; transferGeneration: number } | null = null;
   private lastClientPingSentAt: { monotonic: number; wall: number } | null = null;
   private stopObservingForeground: (() => void) | null = null;
+  private readonly onReachability?: (evidence: ReachabilityEvidence) => void;
+  private ownerAbsent = false;
+  private ownerRecheckTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: RelayWsTransportOptions) {
     super(options);
+    this.onReachability = options.onReachability;
     this.handshakeTimeoutMs = readPositiveNumber(
       options.handshakeTimeoutMs,
       RELAY_HANDSHAKE_TIMEOUT_MS,
@@ -84,10 +93,11 @@ export class RelayWsTransport extends BaseWebSocketTransport {
    * does not reset reconnect backoff.
    */
   public markReady(): void {
-    if (!this.isSocketOpen) return;
+    if (!this.isSocketOpen || this.ownerAbsent) return;
     this.clearHandshakeTimer();
     this.setReady(true);
     if (this.state === 'ready' && this.isSocketOpen) {
+      this.onReachability?.({ kind: 'ready' });
       if (this.clientPingNegotiated) this.scheduleClientPing(this.transferLease.hasWindow ? 0 : RELAY_CLIENT_PING_INTERVAL_MS);
       else this.startTickWatchdog();
     }
@@ -103,11 +113,29 @@ export class RelayWsTransport extends BaseWebSocketTransport {
 
   /** Backend rejection retains the same backoff as a failed socket attempt. */
   public retryHandshake(minimumDelayMs = 0): void {
+    // The open socket announces the computer's return; replacing it would only miss that.
+    if (this.ownerAbsent) return;
     this.forceReconnect(undefined, 'Backend handshake failed', minimumDelayMs);
+  }
+
+  public override reconnectAfterRefusal(reason: string, requestedDelayMs = 0): void {
+    if (this.ownerAbsent) return;
+    super.reconnectAfterRefusal(reason, requestedDelayMs);
+  }
+
+  /** An explicit attempt while the computer is away asks the Relay afresh. */
+  public override connect(): void {
+    if (this.ownerAbsent) this.reconnect();
+    else super.connect();
   }
 
   protected handleSocketOpen(): void {
     this.stopObservingForeground = observeTransportAppActive(active => {
+      if (this.ownerAbsent) {
+        // A suspended socket may have missed the announcement.
+        if (active) this.reconnect();
+        return;
+      }
       if (!active) this.clearClientPing();
       else this.scheduleClientPing(this.transferLease.hasWindow && this.transferLease.remainingMs === 0
         ? 0 : RELAY_CLIENT_PING_INTERVAL_MS);
@@ -118,6 +146,10 @@ export class RelayWsTransport extends BaseWebSocketTransport {
 
   protected handleSocketMessage(data: unknown): void {
     const control = readLivenessControl(data);
+    if (control?.event === 'owner_presence') {
+      this.handleOwnerPresence(control);
+      return;
+    }
     if (!control && this.transferHintNegotiated && this.transferLease.hasIncoming
       && this.transferLease.completeIncoming(getWebSocketFrameByteLength(data))) this.refreshTransferPing();
     if (control?.event === 'relay.ready' && Array.isArray(control.payload?.capabilities)) {
@@ -159,15 +191,46 @@ export class RelayWsTransport extends BaseWebSocketTransport {
       // Transport evidence never becomes backend readiness or a backend payload.
       return;
     }
-    const tick = readTickFrame(data);
-    if (tick) {
+    const frame = readSmallFrame(data);
+    if (frame?.type === 'tick') {
       this.lastTickAt = Date.now();
-      this.acknowledgeNegotiatedTick(tick);
+      this.acknowledgeNegotiatedTick(frame);
     }
+    // A Relay that never announces presence still refuses a request when no computer is attached.
+    if (refusedWithoutOwner(frame)) this.onReachability?.({ kind: 'computer', online: false });
     this.emitMessage(data);
   }
 
+  /**
+   * `presence=1` clients learn on arrival, and at every change, whether the
+   * computer is attached. While it is away the socket stays open and quiet:
+   * no handshake deadline, probe or backoff runs, and its return starts a
+   * fresh handshake at once.
+   */
+  private handleOwnerPresence(control: LivenessControl): void {
+    const online = control.online ?? control.payload?.online;
+    if (typeof online !== 'boolean') return;
+    const seen = control.lastSeenAt ?? control.payload?.lastSeenAt;
+    this.onReachability?.({ kind: 'computer', online,
+      ...(typeof seen === 'number' && Number.isFinite(seen) && seen > 0 ? { lastSeenAt: seen } : {}) });
+    if (online) {
+      if (this.ownerAbsent) this.reconnect();
+      return;
+    }
+    if (this.ownerAbsent) return;
+    const inUse = this.state === 'ready';
+    this.ownerAbsent = true;
+    this.clearHandshakeTimer();
+    this.clearTickWatchdog();
+    this.clearClientPing();
+    this.ownerRecheckTimer = setTimeout(() => { if (this.ownerAbsent) this.reconnect(); }, RELAY_OWNER_ABSENT_RECHECK_MS);
+    this.suspendSocket('owner_absent', inUse);
+  }
+
   protected override onSocketTerminated(): void {
+    this.ownerAbsent = false;
+    if (this.ownerRecheckTimer) clearTimeout(this.ownerRecheckTimer);
+    this.ownerRecheckTimer = null;
     this.clearHandshakeTimer();
     this.clearTickWatchdog();
     this.lastTickAt = null;
@@ -243,7 +306,7 @@ export class RelayWsTransport extends BaseWebSocketTransport {
     this.pendingClientPing = null;
   }
 
-  private acknowledgeNegotiatedTick(frame: TickFrame): void {
+  private acknowledgeNegotiatedTick(frame: SmallFrame): void {
     if (
       frame.type !== 'tick'
       || frame.ack !== this.pongCapability
@@ -294,6 +357,7 @@ export class RelayWsTransport extends BaseWebSocketTransport {
     this.handshakeTimer = scheduleRequestTimeout(this, this.handshakeTimeoutMs, () => {
       this.handshakeTimer = null;
       if (!this.isSocketOpen || this.state === 'ready') return;
+      this.onReachability?.({ kind: 'silent' });
       this.emitError({
         code: 'challenge_timeout',
         message: 'Relay handshake timed out',
@@ -310,23 +374,33 @@ export class RelayWsTransport extends BaseWebSocketTransport {
   }
 }
 
-type TickFrame = { type: 'tick'; ts?: unknown; ack?: unknown };
+type SmallFrame = { type?: unknown; ts?: unknown; ack?: unknown; ok?: unknown; error?: unknown };
 
-function readTickFrame(data: unknown): TickFrame | null {
+function readSmallFrame(data: unknown): SmallFrame | null {
   if (typeof data !== 'string') return null;
   try {
-    const frame = JSON.parse(data) as { type?: unknown; ts?: unknown; ack?: unknown };
-    return frame.type === 'tick' ? { ...frame, type: 'tick' } : null;
+    const frame: unknown = JSON.parse(data);
+    return typeof frame === 'object' && frame !== null ? frame as SmallFrame : null;
   } catch {
     return null;
   }
+}
+
+function refusedWithoutOwner(frame: SmallFrame | null): boolean {
+  return frame?.type === 'res' && frame.ok === false && typeof frame.error === 'object' && frame.error !== null
+    && (frame.error as { code?: unknown }).code === 'BRIDGE_UNAVAILABLE';
 }
 
 function readPositiveNumber(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-function readLivenessControl(data: unknown): { event: string; payload?: { capabilities?: unknown; nonce?: unknown; bytes?: unknown } } | null {
+type LivenessControl = {
+  event: string; online?: unknown; lastSeenAt?: unknown;
+  payload?: { capabilities?: unknown; nonce?: unknown; bytes?: unknown; online?: unknown; lastSeenAt?: unknown };
+};
+
+function readLivenessControl(data: unknown): LivenessControl | null {
   if (typeof data !== 'string' || data.length > 512 || !data.startsWith(RELAY_CONTROL_PREFIX)) return null;
   try {
     const frame = JSON.parse(data.slice(RELAY_CONTROL_PREFIX.length));

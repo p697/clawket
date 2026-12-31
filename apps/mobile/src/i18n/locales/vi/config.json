@@ -315,7 +315,6 @@
   "How do I install an AI assistant?": "Cách cài đặt trợ lý AI",
   "Connect a computer": "Kết nối máy tính",
   "Clawket is open source": "Clawket là dự án mã nguồn mở",
-  "My connections": "Kết nối của tôi",
   "Clawket Web": "Clawket trên web",
   "On your computer, open Devices & Access → Open on web → Link phone.": "Trên máy tính, mở Thiết bị và quyền truy cập → Mở trên web → Liên kết điện thoại.",
   "Scan the code on the web or select a computer to manage access.": "Quét mã trên web hoặc chọn máy tính để quản lý quyền truy cập.",
@@ -501,5 +500,16 @@
   "Gateway password": "Mật khẩu Gateway",
   "Hide setup help": "Ẩn trợ giúp thiết lập",
   "How to set up your Gateway": "Cách thiết lập Gateway",
-  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "Mở tệp cấu hình được hiển thị và sao chép gateway.auth.token hoặc gateway.auth.password. Gateway phải lắng nghe tại địa chỉ điện thoại truy cập được."
+  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "Mở tệp cấu hình được hiển thị và sao chép gateway.auth.token hoặc gateway.auth.password. Gateway phải lắng nghe tại địa chỉ điện thoại truy cập được.",
+  "Computers and assistants": "Máy tính và trợ lý",
+  "Connect another computer": "Kết nối thêm máy tính",
+  "Connected": "Đã kết nối",
+  "No computer connected yet": "Chưa có máy tính nào được kết nối",
+  "Not reachable · Restart Clawket on the computer": "Không kết nối được · Khởi động lại Clawket trên máy tính",
+  "Not running · Open it on the computer": "Chưa chạy · Mở trên máy tính",
+  "Notifications on this phone": "Thông báo trên điện thoại này",
+  "On": "Đang bật",
+  "Paused": "Đã tạm dừng",
+  "Turn on": "Bật",
+  "What to do": "Cách xử lý"
 }

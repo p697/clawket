@@ -98,7 +98,7 @@ jest.mock('../../services/cron-failure-acks', () => ({
 
 jest.mock('../../services/analytics/events', () => ({
   ...jest.requireActual('../../services/analytics/events'),
-  analyticsEvents: { usageRangeChanged: jest.fn() },
+  analyticsEvents: { usageRangeChanged: jest.fn(), cronEnabledChanged: jest.fn() },
 }));
 
 jest.mock('../../components/ui/Banner', () => {

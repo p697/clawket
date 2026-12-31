@@ -237,6 +237,7 @@ export function renderSettingsPages(services: AppServices, actions: NativePageAc
           onOpen={(connectionId) => navigation.navigate('Connection', { connectionId })}
           onPause={(connectionId) => getConnectionRuntime().pauseConnection(connectionId)}
           onResume={(connectionId) => resumeConnection(services, connectionId)}
+          onReconnect={(connectionId) => resumeConnection(services, connectionId, true)}
           onRemove={actions.removeConnectionAndExit} />}
       </RootStack.Screen>
       <RootStack.Screen name="DesignSystem">

@@ -323,14 +323,11 @@
   "Context window": "Контекстное окно",
   "Capabilities": "Возможности",
   "Cost per 1M tokens": "Стоимость за 1 млн токенов",
-  "Cache read": "Чтение кэша",
-  "Cache write": "Запись кэша",
   "Set as default model": "Сделать моделью по умолчанию",
   "Set as current model": "Сделать текущей моделью",
   "Add to fallbacks": "Добавить в резервные",
   "Remove from fallbacks": "Убрать из резервных",
   "Copy model reference": "Скопировать ссылку на модель",
-  "Edit cost": "Изменить стоимость",
   "Delete model": "Удалить модель",
   "Save changes first": "Сначала сохраните изменения",
   "Still used by {{targets}}": "Ещё используется: {{targets}}",
@@ -347,7 +344,6 @@
   "OpenClaw config": "Конфигурация OpenClaw",
   "Delete {{name}}?": "Удалить {{name}}?",
   "This removes the model from Gateway config and fallback lists, then restarts Gateway.": "Модель будет удалена из конфигурации Gateway и резервных списков, затем Gateway перезапустится.",
-  "Enter valid non-negative numbers.": "Введите корректные неотрицательные числа.",
   "Add fallback": "Добавить резервную",
   "Tried in order when the default model fails.": "Пробуются по порядку, если модель по умолчанию не отвечает.",
   "Move up": "Выше",
@@ -441,5 +437,6 @@
   "profile.auth.unsupported": "Вход не поддерживается",
   "profile.auth.unknown": "Авторизация неизвестна",
   "profile.hours": "Период: {{count}} ч",
-  "profile.days": "Период: {{count}} дн."
+  "profile.days": "Период: {{count}} дн.",
+  "Memory & files": "Память и файлы"
 }

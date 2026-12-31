@@ -86,6 +86,7 @@ export type GatewayProtocolProfile = Readonly<{
 }>;
 
 export type GatewayProtocolClientOptions = {
+  onReachability?: (evidence: import('../reachability').ReachabilityEvidence) => void;
   onTransportDiagnostic?: (diagnostic: import('../transports/types').TransportDiagnostic) => void;
   profile: GatewayProtocolProfile;
   webSocketFactory?: WebSocketFactory;

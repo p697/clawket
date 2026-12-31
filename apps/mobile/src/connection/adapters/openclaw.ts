@@ -41,7 +41,6 @@ import {
   type ModelCatalogModelRef,
   type ModelCatalogState,
   type ModelCatalogWrite,
-  type ModelCostWrite,
   type ModelDeletionPreview,
   type ModelSelectionState,
   type ModelSelectionWrite,
@@ -66,7 +65,7 @@ import {
 } from '../../utils/gateway-settings';
 import { buildModelCatalogPatch, buildModelCatalogState } from '../../utils/model-catalog';
 import { analyzeModelDeletion, buildDeleteModelConfig } from '../../utils/model-config-delete';
-import { buildAddModelPatch, buildModelCostPatch } from '../../utils/model-cost-config';
+import { buildAddModelPatch } from '../../utils/model-cost-config';
 import {
   GatewayAdapterBase,
   sessionTitle,
@@ -653,23 +652,6 @@ export class OpenClawAdapter extends GatewayAdapterBase {
     if (!result.ok) throw new AdapterError('server', 'Gateway rejected model deletion');
   }
 
-  private async writeCatalogModelCost(write: ModelCostWrite): Promise<void> {
-    const values = [write.cost.input, write.cost.output, write.cost.cacheRead, write.cost.cacheWrite];
-    if (!values.every((value) => Number.isFinite(value) && value >= 0)) {
-      throw new AdapterError('server', 'Cost values must be non-negative numbers');
-    }
-    const view = await this.readVersionedConfig();
-    const patch = buildModelCostPatch({
-      config: view.config,
-      provider: write.provider,
-      modelId: write.modelId,
-      modelName: write.modelName || write.modelId,
-      cost: write.cost,
-    });
-    if (!patch) throw new AdapterError('server', 'Provider is not declared in Gateway config');
-    await this.patchGatewayConfig(patch, view.hash, 'Gateway rejected the cost override');
-  }
-
   private createManagementOperations(): ManagementOperations {
     const adapter = this;
     const editAgent = async <T>(operation: () => Promise<T>) => {
@@ -694,7 +676,6 @@ export class OpenClawAdapter extends GatewayAdapterBase {
         addModel: (input) => this.invoke(() => this.addCatalogModel(input)),
         inspectDeletion: (ref) => this.invoke(() => this.inspectCatalogModelDeletion(ref)),
         deleteModel: (ref) => this.invoke(() => this.deleteCatalogModel(ref)),
-        setCost: (write) => this.invoke(() => this.writeCatalogModelCost(write)),
       },
       skills: {
         status: async (agentId) => withSkillInvocations(await this.invoke(() => this.gateway.getSkillsStatus(agentId)), 'reference'),

@@ -283,5 +283,18 @@
   "Next": "次へ",
   "Desktop app": "デスクトップ版",
   "Command line": "コマンドライン",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "You can keep writing. Messages are sent as soon as it is back.": "そのまま書けます。つながり次第、自動で送信します。",
+  "{{product}} is not running": "{{product}} が動いていません",
+  "Computer is offline": "パソコンがオフラインです",
+  "Last seen {{time}}": "最終オンライン {{time}}",
+  "Could not reach the computer": "パソコンにつながりません",
+  "If it is awake, restart Clawket on it. If that does not help, pair again.": "起動しているなら、パソコンの Clawket を再起動してください。それでもつながらなければ、もう一度ペアリングしてください。",
+  "Open {{product}} on the computer. This page connects by itself.": "パソコンで {{product}} を開くと、自動でつながります。",
+  "Phone is offline": "スマホがオフラインです",
+  "The computer is on, but {{product}} is not running": "パソコンはオンラインですが、{{product}} が動いていません",
+  "The computer may be off, asleep or without internet. Wake it and check.": "パソコンの電源が切れているか、スリープ中か、ネットにつながっていないようです。確認してください。",
+  "To stay reachable, stop it from going to sleep on its own.": "いつでもつながるように、自動スリープをオフにしてください。",
+  "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "Wi‑Fi かモバイル通信をオンにすると、自動で再開します。",
+  "Wake the computer and check that it is on the internet.": "パソコンを起動し、ネットにつながっているか確認してください。"
 }

@@ -283,5 +283,18 @@
   "Next": "Далее",
   "Desktop app": "Приложение для ПК",
   "Command line": "Командная строка",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "You can keep writing. Messages are sent as soon as it is back.": "Можно продолжать писать. Сообщения отправятся, как только связь вернётся.",
+  "{{product}} is not running": "{{product}} не запущен",
+  "Computer is offline": "Компьютер не в сети",
+  "Last seen {{time}}": "Был в сети: {{time}}",
+  "Could not reach the computer": "Не удалось связаться с компьютером",
+  "If it is awake, restart Clawket on it. If that does not help, pair again.": "Если он не спит, перезапустите на нём Clawket. Если не поможет, выполните сопряжение заново.",
+  "Open {{product}} on the computer. This page connects by itself.": "Откройте {{product}} на компьютере. Подключение произойдёт само.",
+  "Phone is offline": "Телефон не в сети",
+  "The computer is on, but {{product}} is not running": "Компьютер в сети, но {{product}} не запущен",
+  "The computer may be off, asleep or without internet. Wake it and check.": "Возможно, компьютер выключен, спит или без интернета. Разбудите его и проверьте.",
+  "To stay reachable, stop it from going to sleep on its own.": "Чтобы он всегда был на связи, отключите автоматический сон.",
+  "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "Включите Wi‑Fi или мобильный интернет. Clawket продолжит сам.",
+  "Wake the computer and check that it is on the internet.": "Разбудите компьютер и проверьте, есть ли на нём интернет."
 }

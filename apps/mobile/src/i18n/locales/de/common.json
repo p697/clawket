@@ -283,5 +283,18 @@
   "Next": "Weiter",
   "Desktop app": "Desktop-App",
   "Command line": "Kommandozeile",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "You can keep writing. Messages are sent as soon as it is back.": "Du kannst weiterschreiben. Nachrichten werden gesendet, sobald die Verbindung wieder steht.",
+  "{{product}} is not running": "{{product}} läuft nicht",
+  "Computer is offline": "Computer ist offline",
+  "Last seen {{time}}": "Zuletzt online {{time}}",
+  "Could not reach the computer": "Computer nicht erreichbar",
+  "If it is awake, restart Clawket on it. If that does not help, pair again.": "Wenn er wach ist, starte Clawket darauf neu. Hilft das nicht, koppele ihn erneut.",
+  "Open {{product}} on the computer. This page connects by itself.": "Öffne {{product}} auf dem Computer. Die Verbindung kommt von selbst zustande.",
+  "Phone is offline": "Telefon ist offline",
+  "The computer is on, but {{product}} is not running": "Der Computer ist online, aber {{product}} läuft nicht",
+  "The computer may be off, asleep or without internet. Wake it and check.": "Der Computer ist vielleicht aus, im Ruhezustand oder ohne Internet. Wecke ihn und sieh nach.",
+  "To stay reachable, stop it from going to sleep on its own.": "Damit er erreichbar bleibt, schalte den automatischen Ruhezustand aus.",
+  "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "Schalte WLAN oder mobile Daten ein. Clawket macht von selbst weiter.",
+  "Wake the computer and check that it is on the internet.": "Wecke den Computer und prüfe, ob er mit dem Internet verbunden ist."
 }

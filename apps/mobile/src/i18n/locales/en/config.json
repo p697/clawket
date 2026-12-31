@@ -315,7 +315,6 @@
   "How do I install an AI assistant?": "How do I install an AI assistant?",
   "Connect a computer": "Connect a computer",
   "Clawket is open source": "Clawket is open source",
-  "My connections": "My connections",
   "Clawket Web": "Clawket Web",
   "On your computer, open Devices & Access → Open on web → Link phone.": "On your computer, open Devices & Access → Open on web → Link phone.",
   "Scan the code on the web or select a computer to manage access.": "Scan the code on the web or select a computer to manage access.",
@@ -501,5 +500,16 @@
   "Gateway password": "Gateway password",
   "Hide setup help": "Hide setup help",
   "How to set up your Gateway": "How to set up your Gateway",
-  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach."
+  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.",
+  "Computers and assistants": "Computers and assistants",
+  "Connect another computer": "Connect another computer",
+  "Connected": "Connected",
+  "No computer connected yet": "No computer connected yet",
+  "Not reachable · Restart Clawket on the computer": "Not reachable · Restart Clawket on the computer",
+  "Not running · Open it on the computer": "Not running · Open it on the computer",
+  "Notifications on this phone": "Notifications on this phone",
+  "On": "On",
+  "Paused": "Paused",
+  "Turn on": "Turn on",
+  "What to do": "What to do"
 }

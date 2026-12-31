@@ -323,14 +323,11 @@
   "Context window": "Bağlam penceresi",
   "Capabilities": "Yetenekler",
   "Cost per 1M tokens": "1M token başına maliyet",
-  "Cache read": "Önbellek okuma",
-  "Cache write": "Önbellek yazma",
   "Set as default model": "Varsayılan model yap",
   "Set as current model": "Geçerli model yap",
   "Add to fallbacks": "Yedeklere ekle",
   "Remove from fallbacks": "Yedeklerden çıkar",
   "Copy model reference": "Model referansını kopyala",
-  "Edit cost": "Maliyeti düzenle",
   "Delete model": "Modeli sil",
   "Save changes first": "Önce değişiklikleri kaydedin",
   "Still used by {{targets}}": "Hâlâ {{targets}} tarafından kullanılıyor",
@@ -347,7 +344,6 @@
   "OpenClaw config": "OpenClaw yapılandırması",
   "Delete {{name}}?": "{{name}} silinsin mi?",
   "This removes the model from Gateway config and fallback lists, then restarts Gateway.": "Model, Gateway yapılandırmasından ve yedek listelerinden kaldırılır, ardından Gateway yeniden başlatılır.",
-  "Enter valid non-negative numbers.": "Geçerli, negatif olmayan sayılar girin.",
   "Add fallback": "Yedek ekle",
   "Tried in order when the default model fails.": "Varsayılan model başarısız olunca sırayla denenir.",
   "Move up": "Yukarı taşı",
@@ -441,5 +437,6 @@
   "profile.auth.unsupported": "Oturum açma desteklenmiyor",
   "profile.auth.unknown": "Kimlik doğrulama bilinmiyor",
   "profile.hours": "{{count}} saatlik dönem",
-  "profile.days": "{{count}} günlük dönem"
+  "profile.days": "{{count}} günlük dönem",
+  "Memory & files": "Bellek ve dosyalar"
 }

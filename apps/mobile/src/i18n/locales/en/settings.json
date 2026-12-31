@@ -323,14 +323,11 @@
   "Context window": "Context window",
   "Capabilities": "Capabilities",
   "Cost per 1M tokens": "Cost per 1M tokens",
-  "Cache read": "Cache read",
-  "Cache write": "Cache write",
   "Set as default model": "Set as default model",
   "Set as current model": "Set as current model",
   "Add to fallbacks": "Add to fallbacks",
   "Remove from fallbacks": "Remove from fallbacks",
   "Copy model reference": "Copy model reference",
-  "Edit cost": "Edit cost",
   "Delete model": "Delete model",
   "Save changes first": "Save changes first",
   "Still used by {{targets}}": "Still used by {{targets}}",
@@ -347,7 +344,6 @@
   "OpenClaw config": "OpenClaw config",
   "Delete {{name}}?": "Delete {{name}}?",
   "This removes the model from Gateway config and fallback lists, then restarts Gateway.": "This removes the model from Gateway config and fallback lists, then restarts Gateway.",
-  "Enter valid non-negative numbers.": "Enter valid non-negative numbers.",
   "Add fallback": "Add fallback",
   "Tried in order when the default model fails.": "Tried in order when the default model fails.",
   "Move up": "Move up",
@@ -441,5 +437,6 @@
   "profile.auth.unsupported": "No sign-in support",
   "profile.auth.unknown": "Authentication unknown",
   "profile.hours": "{{count}} hour window",
-  "profile.days": "{{count}} day window"
+  "profile.days": "{{count}} day window",
+  "Memory & files": "Memory & files"
 }

@@ -323,14 +323,11 @@
   "Context window": "上下文視窗",
   "Capabilities": "能力",
   "Cost per 1M tokens": "每百萬 token 成本",
-  "Cache read": "快取讀取",
-  "Cache write": "快取寫入",
   "Set as default model": "設為預設模型",
   "Set as current model": "設為目前模型",
   "Add to fallbacks": "加入備用模型",
   "Remove from fallbacks": "移出備用模型",
   "Copy model reference": "複製模型引用",
-  "Edit cost": "編輯成本",
   "Delete model": "刪除模型",
   "Save changes first": "請先儲存變更",
   "Still used by {{targets}}": "仍被 {{targets}} 使用",
@@ -347,7 +344,6 @@
   "OpenClaw config": "OpenClaw 設定",
   "Delete {{name}}?": "刪除 {{name}}？",
   "This removes the model from Gateway config and fallback lists, then restarts Gateway.": "將從 Gateway 設定和備用模型清單中移除該模型，然後重新啟動 Gateway。",
-  "Enter valid non-negative numbers.": "請輸入有效的非負數字。",
   "Add fallback": "新增備用模型",
   "Tried in order when the default model fails.": "預設模型失敗時按順序依次嘗試。",
   "Move up": "上移",
@@ -441,5 +437,6 @@
   "profile.auth.unsupported": "不支援登入",
   "profile.auth.unknown": "驗證狀態未知",
   "profile.hours": "{{count}} 小時用量",
-  "profile.days": "{{count}} 天用量"
+  "profile.days": "{{count}} 天用量",
+  "Memory & files": "記憶和檔案"
 }

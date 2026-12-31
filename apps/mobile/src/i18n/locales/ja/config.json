@@ -315,7 +315,6 @@
   "How do I install an AI assistant?": "AI アシスタントをインストールするには？",
   "Connect a computer": "パソコンを接続",
   "Clawket is open source": "Clawket はオープンソースです",
-  "My connections": "接続先",
   "Clawket Web": "ウェブ版",
   "On your computer, open Devices & Access → Open on web → Link phone.": "パソコンで Clawket を開き、「デバイスと権限」→「ウェブで開く」→「スマホを連携」を選択します。",
   "Scan the code on the web or select a computer to manage access.": "ウェブ版のコードを読み取るか、パソコンを選んでアクセスを管理します。",
@@ -501,5 +500,16 @@
   "Gateway password": "ゲートウェイパスワード",
   "Hide setup help": "設定ヘルプを閉じる",
   "How to set up your Gateway": "ゲートウェイの設定方法",
-  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "表示された設定ファイルを開き、gateway.auth.token または gateway.auth.password をコピーします。ゲートウェイはスマートフォンから到達できるアドレスで待ち受ける必要があります。"
+  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "表示された設定ファイルを開き、gateway.auth.token または gateway.auth.password をコピーします。ゲートウェイはスマートフォンから到達できるアドレスで待ち受ける必要があります。",
+  "Computers and assistants": "パソコンとアシスタント",
+  "Connect another computer": "別のパソコンをつなぐ",
+  "Connected": "接続中",
+  "No computer connected yet": "まだパソコンがつながっていません",
+  "Not reachable · Restart Clawket on the computer": "つながりません · パソコンの Clawket を再起動",
+  "Not running · Open it on the computer": "動いていません · パソコンで開いてください",
+  "Notifications on this phone": "このスマホの通知",
+  "On": "オン",
+  "Paused": "一時停止中",
+  "Turn on": "オンにする",
+  "What to do": "対処方法"
 }

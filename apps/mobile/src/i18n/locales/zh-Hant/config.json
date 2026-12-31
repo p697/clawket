@@ -315,7 +315,6 @@
   "How do I install an AI assistant?": "如何安裝 AI 助理？",
   "Connect a computer": "連接電腦",
   "Clawket is open source": "Clawket 是開源專案",
-  "My connections": "我的連線",
   "Clawket Web": "網頁版",
   "On your computer, open Devices & Access → Open on web → Link phone.": "在電腦上開啟 Clawket，選擇「裝置與權限」→「在網頁上開啟」→「連結手機」。",
   "Scan the code on the web or select a computer to manage access.": "掃描網頁版的 QR 碼，或選取電腦管理存取權。",
@@ -501,5 +500,16 @@
   "Gateway password": "閘道密碼",
   "Hide setup help": "收起設定說明",
   "How to set up your Gateway": "如何設定閘道",
-  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "開啟命令顯示的設定檔，複製 gateway.auth.token 或 gateway.auth.password。閘道必須監聽手機可存取的位址。"
+  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "開啟命令顯示的設定檔，複製 gateway.auth.token 或 gateway.auth.password。閘道必須監聽手機可存取的位址。",
+  "Computers and assistants": "電腦和助手",
+  "Connect another computer": "再連一台電腦",
+  "Connected": "已連上",
+  "No computer connected yet": "還沒有連上電腦",
+  "Not reachable · Restart Clawket on the computer": "沒連上 · 重新啟動電腦上的 Clawket",
+  "Not running · Open it on the computer": "沒在執行 · 在電腦上打開它",
+  "Notifications on this phone": "這支手機的通知",
+  "On": "已開啟",
+  "Paused": "已暫停",
+  "Turn on": "開啟",
+  "What to do": "怎麼辦"
 }

@@ -323,14 +323,11 @@
   "Context window": "Janela de contexto",
   "Capabilities": "Capacidades",
   "Cost per 1M tokens": "Custo por 1M de tokens",
-  "Cache read": "Leitura de cache",
-  "Cache write": "Escrita de cache",
   "Set as default model": "Definir como modelo predefinido",
   "Set as current model": "Definir como modelo atual",
   "Add to fallbacks": "Adicionar aos modelos de reserva",
   "Remove from fallbacks": "Remover dos modelos de reserva",
   "Copy model reference": "Copiar referência do modelo",
-  "Edit cost": "Editar custo",
   "Delete model": "Eliminar modelo",
   "Save changes first": "Guarde primeiro as alterações",
   "Still used by {{targets}}": "Ainda usado por {{targets}}",
@@ -347,7 +344,6 @@
   "OpenClaw config": "Configuração do OpenClaw",
   "Delete {{name}}?": "Eliminar {{name}}?",
   "This removes the model from Gateway config and fallback lists, then restarts Gateway.": "Isto remove o modelo da configuração do Gateway e das listas de reserva e reinicia o Gateway.",
-  "Enter valid non-negative numbers.": "Introduza números válidos não negativos.",
   "Add fallback": "Adicionar reserva",
   "Tried in order when the default model fails.": "Tentados por ordem quando o modelo predefinido falha.",
   "Move up": "Mover para cima",
@@ -441,5 +437,6 @@
   "profile.auth.unsupported": "Início de sessão não suportado",
   "profile.auth.unknown": "Autenticação desconhecida",
   "profile.hours": "Período de {{count}} horas",
-  "profile.days": "Período de {{count}} dias"
+  "profile.days": "Período de {{count}} dias",
+  "Memory & files": "Memória e ficheiros"
 }

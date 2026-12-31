@@ -8,7 +8,6 @@ const mockAnalytics = {
   modelsSaveTapped: jest.fn(),
   modelAddTapped: jest.fn(),
   modelDeleteTapped: jest.fn(),
-  modelCostSaveTapped: jest.fn(),
   modelAllowlistToggled: jest.fn(),
 };
 jest.mock('@react-navigation/native', () => ({ usePreventRemove: (...args: unknown[]) => mockPreventRemove(...args) }));
@@ -108,7 +107,6 @@ function openClawAdapter(overrides: Record<string, jest.Mock> = {}) {
     addModel: jest.fn(async () => undefined),
     inspectDeletion: jest.fn(async () => ({ canDelete: true, blocks: [], cleanupCount: 1 })),
     deleteModel: jest.fn(async () => undefined),
-    setCost: jest.fn(async () => undefined),
     listThinkingLevels: jest.fn(() => ['off', 'low', 'high']),
     ...overrides,
   };
@@ -247,27 +245,6 @@ describe('ModelsScreen', () => {
     await waitFor(() => expect(view.getByText('Not in Gateway config')).toBeTruthy());
     expect(view.queryByText(/Still used by/)).toBeNull();
     expect(view.getByTestId('agent-model-delete').props.disabled).toBe(true);
-  });
-
-  it('saves a cost override through the detail sheet', async () => {
-    const { adapter, models } = openClawAdapter();
-    const view = render(<ModelsScreen adapter={adapter} agent={agent} online navigation={navigation} />);
-    await waitFor(() => expect(view.getByTestId('agent-model-row-openai:gpt-5')).toBeTruthy());
-    fireEvent.press(view.getByTestId('agent-model-row-openai:gpt-5'));
-    fireEvent.press(view.getByTestId('agent-model-edit-cost'));
-    fireEvent.changeText(view.getByTestId('agent-model-cost-input'), 'abc');
-    fireEvent.press(view.getByTestId('agent-model-cost-save'));
-    expect(view.getByTestId('agent-model-cost-error')).toBeTruthy();
-    fireEvent.changeText(view.getByTestId('agent-model-cost-input'), '1.5');
-    fireEvent.changeText(view.getByTestId('agent-model-cost-output'), '3');
-    fireEvent.press(view.getByTestId('agent-model-cost-save'));
-    fireEvent.press(view.getByTestId('agent-models-confirm-confirm'));
-    await waitFor(() => expect(models.setCost).toHaveBeenCalledWith({
-      provider: 'openai', modelId: 'gpt-5', modelName: 'GPT-5', cost: { input: 1.5, output: 3, cacheRead: 0, cacheWrite: 0 },
-    }));
-    expect(mockAnalytics.modelCostSaveTapped).toHaveBeenCalledWith({
-      provider: 'openai', has_existing_override: false, changed_field_count: 2, source: 'model_sheet',
-    });
   });
 
   it('switches Pi models only for the displayed agent session', async () => {

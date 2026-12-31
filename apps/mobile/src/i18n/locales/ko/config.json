@@ -315,7 +315,6 @@
   "How do I install an AI assistant?": "AI 도우미는 어떻게 설치하나요?",
   "Connect a computer": "컴퓨터 연결",
   "Clawket is open source": "Clawket은 오픈 소스입니다",
-  "My connections": "내 연결",
   "Clawket Web": "Clawket 웹",
   "On your computer, open Devices & Access → Open on web → Link phone.": "컴퓨터에서 기기 및 권한 → 웹에서 열기 → 휴대폰 연결을 선택하세요.",
   "Scan the code on the web or select a computer to manage access.": "웹에 표시된 코드를 스캔하거나 컴퓨터를 선택해 접근 권한을 관리하세요.",
@@ -501,5 +500,16 @@
   "Gateway password": "게이트웨이 비밀번호",
   "Hide setup help": "설정 도움말 숨기기",
   "How to set up your Gateway": "게이트웨이 설정 방법",
-  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "표시된 설정 파일을 열고 gateway.auth.token 또는 gateway.auth.password를 복사하세요. 게이트웨이는 휴대폰에서 접근 가능한 주소로 수신해야 합니다."
+  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "표시된 설정 파일을 열고 gateway.auth.token 또는 gateway.auth.password를 복사하세요. 게이트웨이는 휴대폰에서 접근 가능한 주소로 수신해야 합니다.",
+  "Computers and assistants": "컴퓨터와 어시스턴트",
+  "Connect another computer": "다른 컴퓨터 연결",
+  "Connected": "연결됨",
+  "No computer connected yet": "아직 연결된 컴퓨터가 없습니다",
+  "Not reachable · Restart Clawket on the computer": "연결 안 됨 · 컴퓨터의 Clawket을 다시 시작하세요",
+  "Not running · Open it on the computer": "실행 중 아님 · 컴퓨터에서 여세요",
+  "Notifications on this phone": "이 휴대폰의 알림",
+  "On": "켜짐",
+  "Paused": "일시 중지됨",
+  "Turn on": "켜기",
+  "What to do": "해결 방법"
 }

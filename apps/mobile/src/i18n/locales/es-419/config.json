@@ -315,7 +315,6 @@
   "How do I install an AI assistant?": "¿Cómo instalo un asistente de IA?",
   "Connect a computer": "Conectar una computadora",
   "Clawket is open source": "Clawket es de código abierto",
-  "My connections": "Mis conexiones",
   "Clawket Web": "Clawket en la web",
   "On your computer, open Devices & Access → Open on web → Link phone.": "En la computadora, abre Dispositivos y acceso → Abrir en la web → Vincular teléfono.",
   "Scan the code on the web or select a computer to manage access.": "Escanea el código de la web o elige una computadora para gestionar el acceso.",
@@ -501,5 +500,16 @@
   "Gateway password": "Contraseña de la gateway",
   "Hide setup help": "Ocultar ayuda",
   "How to set up your Gateway": "Configurar la gateway",
-  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "Abre el archivo de configuración indicado y copia gateway.auth.token o gateway.auth.password. El gateway debe escuchar en una dirección accesible desde el teléfono."
+  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "Abre el archivo de configuración indicado y copia gateway.auth.token o gateway.auth.password. El gateway debe escuchar en una dirección accesible desde el teléfono.",
+  "Computers and assistants": "Computadoras y asistentes",
+  "Connect another computer": "Conectar otra computadora",
+  "Connected": "Conectado",
+  "No computer connected yet": "Aún no hay ninguna computadora conectada",
+  "Not reachable · Restart Clawket on the computer": "Sin conexión · Reinicia Clawket en la computadora",
+  "Not running · Open it on the computer": "No está en marcha · Ábrelo en la computadora",
+  "Notifications on this phone": "Notificaciones en este teléfono",
+  "On": "Activadas",
+  "Paused": "En pausa",
+  "Turn on": "Activar",
+  "What to do": "Qué hacer"
 }

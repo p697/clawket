@@ -315,7 +315,6 @@
   "How do I install an AI assistant?": "ติดตั้งผู้ช่วย AI อย่างไร",
   "Connect a computer": "เชื่อมต่อคอมพิวเตอร์",
   "Clawket is open source": "Clawket เป็นโอเพนซอร์ส",
-  "My connections": "การเชื่อมต่อของฉัน",
   "Clawket Web": "Clawket บนเว็บ",
   "On your computer, open Devices & Access → Open on web → Link phone.": "บนคอมพิวเตอร์ เปิดอุปกรณ์และสิทธิ์เข้าถึง → เปิดบนเว็บ → เชื่อมโยงโทรศัพท์",
   "Scan the code on the web or select a computer to manage access.": "สแกนรหัสบนเว็บหรือเลือกคอมพิวเตอร์เพื่อจัดการสิทธิ์เข้าถึง",
@@ -501,5 +500,16 @@
   "Gateway password": "รหัสผ่าน Gateway",
   "Hide setup help": "ซ่อนวิธีตั้งค่า",
   "How to set up your Gateway": "วิธีตั้งค่า Gateway",
-  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "เปิดไฟล์การตั้งค่าที่แสดง แล้วคัดลอก gateway.auth.token หรือ gateway.auth.password Gateway ต้องรับฟังบนที่อยู่ที่โทรศัพท์เข้าถึงได้"
+  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "เปิดไฟล์การตั้งค่าที่แสดง แล้วคัดลอก gateway.auth.token หรือ gateway.auth.password Gateway ต้องรับฟังบนที่อยู่ที่โทรศัพท์เข้าถึงได้",
+  "Computers and assistants": "คอมพิวเตอร์และผู้ช่วย",
+  "Connect another computer": "เชื่อมต่อคอมพิวเตอร์อีกเครื่อง",
+  "Connected": "เชื่อมต่อแล้ว",
+  "No computer connected yet": "ยังไม่มีคอมพิวเตอร์ที่เชื่อมต่อ",
+  "Not reachable · Restart Clawket on the computer": "เชื่อมต่อไม่ได้ · รีสตาร์ท Clawket บนคอมพิวเตอร์",
+  "Not running · Open it on the computer": "ไม่ได้ทำงาน · เปิดบนคอมพิวเตอร์",
+  "Notifications on this phone": "การแจ้งเตือนบนโทรศัพท์นี้",
+  "On": "เปิดอยู่",
+  "Paused": "หยุดชั่วคราว",
+  "Turn on": "เปิด",
+  "What to do": "วิธีแก้ไข"
 }

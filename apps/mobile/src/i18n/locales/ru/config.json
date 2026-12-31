@@ -315,7 +315,6 @@
   "How do I install an AI assistant?": "Как установить ИИ-помощника?",
   "Connect a computer": "Подключить компьютер",
   "Clawket is open source": "Clawket — проект с открытым кодом",
-  "My connections": "Мои подключения",
   "Clawket Web": "Веб-версия Clawket",
   "On your computer, open Devices & Access → Open on web → Link phone.": "На компьютере откройте «Устройства и доступ» → «Открыть в браузере» → «Привязать телефон».",
   "Scan the code on the web or select a computer to manage access.": "Отсканируйте код в браузере или выберите компьютер, чтобы настроить доступ.",
@@ -501,5 +500,16 @@
   "Gateway password": "Пароль шлюза",
   "Hide setup help": "Скрыть справку",
   "How to set up your Gateway": "Настройка шлюза",
-  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "Откройте указанный файл конфигурации и скопируйте gateway.auth.token или gateway.auth.password. Шлюз должен слушать адрес, доступный телефону."
+  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "Откройте указанный файл конфигурации и скопируйте gateway.auth.token или gateway.auth.password. Шлюз должен слушать адрес, доступный телефону.",
+  "Computers and assistants": "Компьютеры и помощники",
+  "Connect another computer": "Подключить ещё один компьютер",
+  "Connected": "Подключён",
+  "No computer connected yet": "Компьютер ещё не подключён",
+  "Not reachable · Restart Clawket on the computer": "Нет связи · Перезапустите Clawket на компьютере",
+  "Not running · Open it on the computer": "Не запущен · Откройте на компьютере",
+  "Notifications on this phone": "Уведомления на этом телефоне",
+  "On": "Включены",
+  "Paused": "Приостановлено",
+  "Turn on": "Включить",
+  "What to do": "Что делать"
 }

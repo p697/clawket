@@ -488,7 +488,8 @@ export class GatewayProtocolClient {
         random: this.#options.random,
       };
       const transport = route === 'relay'
-        ? new RelayWsTransport({ ...shared, handshakeTimeoutMs: this.#options.handshakeTimeoutMs })
+        ? new RelayWsTransport({ ...shared, handshakeTimeoutMs: this.#options.handshakeTimeoutMs,
+            onReachability: this.#options.onReachability })
         : new DirectWsTransport({
             ...shared,
             firstFrameTimeoutMs: this.#options.directFirstFrameTimeoutMs,
@@ -594,9 +595,14 @@ export class GatewayProtocolClient {
       ).then((health) => {
         if (epoch !== this.epoch || serial !== this.handshakeSerial || this.manuallyClosed || this.state === 'ready') return;
         this.handleTransportMessage({ type: 'event', event: 'health', payload: health }, epoch);
-      }).catch(() => {
-        // The shared readiness timer owns failure/reconnect. A legacy unsolicited
-        // health event can still complete the handshake before that deadline.
+      }).catch((error: unknown) => {
+        if (epoch !== this.epoch || serial !== this.handshakeSerial || this.manuallyClosed || this.state === 'ready') return;
+        // Say at once that no computer answered. The shared readiness timer still
+        // owns the retry: a legacy unsolicited health event can complete the
+        // handshake before that deadline.
+        if (error instanceof GatewayRequestError && error.code === 'BRIDGE_UNAVAILABLE') {
+          this.emit('error', { code: error.code, message: error.message, retryable: true });
+        }
       });
     }
   }
@@ -673,6 +679,7 @@ export class GatewayProtocolClient {
         this.emit('health', health);
       } else if (readiness?.state === 'error') {
         this.emit('health', health);
+        this.#options.onReachability?.({ kind: 'agent-stopped' });
         this.emit('error', {
           code: readiness.code,
           message: readiness.message,
@@ -1248,6 +1255,7 @@ export class GatewayProtocolClient {
     this.readinessTimer = scheduleRequestTimeout(transport, readPositiveNumber(timeoutMs, HANDSHAKE_TIMEOUT_MS), () => {
       this.readinessTimer = null;
       if (!this.isCurrentHandshake(epoch, serial) || this.state === 'ready') return;
+      this.#options.onReachability?.({ kind: 'silent' });
       this.emit('error', {
         code: this.profile.readinessTimeoutError.code,
         message: this.profile.readinessTimeoutError.message,
@@ -2103,6 +2111,7 @@ function buildConfiguredRelayUrl(
     clientId,
     relayIdQueryParam,
     capabilities: RELAY_CLIENT_CAPABILITIES,
+    presence: true,
   });
 }
 

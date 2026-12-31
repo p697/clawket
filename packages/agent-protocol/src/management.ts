@@ -151,11 +151,6 @@ export interface ModelCost {
   cacheWrite: number;
 }
 
-export interface ModelCostWrite extends ModelCatalogModelRef {
-  modelName: string;
-  cost: ModelCost;
-}
-
 export type ThinkingLevel =
   | 'off'
   | 'minimal'
@@ -931,7 +926,6 @@ export type ModelsOperations = Partial<{
     addModel(input: ModelCatalogAddInput): Promise<void>;
     inspectDeletion(ref: ModelCatalogModelRef): Promise<ModelDeletionPreview>;
     deleteModel(ref: ModelCatalogModelRef): Promise<void>;
-    setCost(write: ModelCostWrite): Promise<void>;
 }>;
 
 export type SkillsOperations = Partial<{

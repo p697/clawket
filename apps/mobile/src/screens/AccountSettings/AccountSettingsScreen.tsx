@@ -233,7 +233,7 @@ export function AccountSettingsScreen({
             ) : null}
             <SettingsGroup density="comfortable" testID="account-settings-categories">
               {[
-                { section: 'connections' as const, title: t('My connections'), icon: Cable, enabled: capabilities.connections, value: String(connections.length) },
+                { section: 'connections' as const, title: t('Computers and assistants'), icon: Cable, enabled: capabilities.connections, value: String(connections.length) },
                 { section: 'language' as const, title: t('App language'), icon: Languages, enabled: true,
                   value: language === 'system' ? t('Follow System') : APP_LANGUAGE_NAMES[language] },
               ].filter((entry) => entry.enabled).map((entry, index) => (

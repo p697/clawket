@@ -315,7 +315,6 @@
   "How do I install an AI assistant?": "AI सहायक कैसे इंस्टॉल करूँ?",
   "Connect a computer": "कंप्यूटर कनेक्ट करें",
   "Clawket is open source": "Clawket ओपन सोर्स है",
-  "My connections": "मेरे कनेक्शन",
   "Clawket Web": "Clawket वेब",
   "On your computer, open Devices & Access → Open on web → Link phone.": "कंप्यूटर पर डिवाइस और ऐक्सेस → वेब पर खोलें → फ़ोन लिंक करें चुनें।",
   "Scan the code on the web or select a computer to manage access.": "वेब पर दिया गया कोड स्कैन करें या ऐक्सेस मैनेज करने के लिए कंप्यूटर चुनें।",
@@ -501,5 +500,16 @@
   "Gateway password": "Gateway पासवर्ड",
   "Hide setup help": "सेटअप सहायता छिपाएँ",
   "How to set up your Gateway": "Gateway कैसे सेट करें",
-  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "दिखाई गई कॉन्फ़िगरेशन फ़ाइल खोलें और gateway.auth.token या gateway.auth.password कॉपी करें। Gateway को फ़ोन से पहुँच योग्य पते पर सुनना होगा।"
+  "Open the configuration file shown here and copy gateway.auth.token or gateway.auth.password. The Gateway must listen on an address your phone can reach.": "दिखाई गई कॉन्फ़िगरेशन फ़ाइल खोलें और gateway.auth.token या gateway.auth.password कॉपी करें। Gateway को फ़ोन से पहुँच योग्य पते पर सुनना होगा।",
+  "Computers and assistants": "कंप्यूटर और असिस्टेंट",
+  "Connect another computer": "एक और कंप्यूटर कनेक्ट करें",
+  "Connected": "कनेक्टेड",
+  "No computer connected yet": "अभी कोई कंप्यूटर कनेक्ट नहीं है",
+  "Not reachable · Restart Clawket on the computer": "संपर्क नहीं · कंप्यूटर पर Clawket फिर से शुरू करें",
+  "Not running · Open it on the computer": "चल नहीं रहा · कंप्यूटर पर खोलें",
+  "Notifications on this phone": "इस फ़ोन पर सूचनाएँ",
+  "On": "चालू",
+  "Paused": "रुका हुआ",
+  "Turn on": "चालू करें",
+  "What to do": "क्या करें"
 }

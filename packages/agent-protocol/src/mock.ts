@@ -130,7 +130,6 @@ function createManagement(
             cleanupCount: 0,
           })),
           deleteModel: provided?.models?.deleteModel ?? (async () => undefined),
-          setCost: provided?.models?.setCost ?? (async () => undefined),
         }
       : {}),
   };

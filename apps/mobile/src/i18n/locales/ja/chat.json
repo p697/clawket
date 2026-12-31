@@ -612,5 +612,19 @@
   "Worked {{time}}": "{{time}}作業",
   "System event": "システムイベント",
   "Earlier steps are in older messages": "以前のステップは古いメッセージにあります",
-  "This Agent does not support {{command}}.": "この Agent は {{command}} に対応していません。"
+  "This Agent does not support {{command}}.": "この Agent は {{command}} に対応していません。",
+  "{{count}} failed": "{{count}} 件失敗",
+  "{{title}}: {{result}}": "{{title}}：{{result}}",
+  "all done": "すべて成功",
+  "Ran {{count}} scheduled tasks overnight, {{result}}": "夜の間に {{count}} 件の定期タスクを実行、{{result}}",
+  "Ran {{count}} scheduled tasks, {{result}}": "{{count}} 件の定期タスクを実行、{{result}}",
+  "Scheduled · {{title}}": "定期 · {{title}}",
+  "What can you help me with right now?": "今、どんなことを手伝ってくれる？",
+  "Send me a morning briefing every day at 8": "毎朝8時に朝のまとめを送って",
+  "See what I left unfinished on my computer": "パソコンでやりかけのことを見てみて",
+  "Sends right away": "タップするとすぐ送信します",
+  "Sends when connected": "つながったら送信します",
+  "Sends when the computer is back": "パソコンがオンラインになったら送信します",
+  "Shows each run": "実行ごとの結果を表示",
+  "Shows what to do": "対処方法を表示"
 }

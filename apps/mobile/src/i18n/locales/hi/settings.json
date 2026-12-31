@@ -323,14 +323,11 @@
   "Context window": "कॉन्टेक्स्ट विंडो",
   "Capabilities": "क्षमताएँ",
   "Cost per 1M tokens": "प्रति 10 लाख टोकन लागत",
-  "Cache read": "कैश पढ़ना",
-  "Cache write": "कैश लिखना",
   "Set as default model": "डिफ़ॉल्ट मॉडल के रूप में सेट करें",
   "Set as current model": "वर्तमान मॉडल के रूप में सेट करें",
   "Add to fallbacks": "फ़ॉलबैक में जोड़ें",
   "Remove from fallbacks": "फ़ॉलबैक से हटाएँ",
   "Copy model reference": "मॉडल संदर्भ कॉपी करें",
-  "Edit cost": "लागत संपादित करें",
   "Delete model": "मॉडल हटाएँ",
   "Save changes first": "पहले बदलाव सहेजें",
   "Still used by {{targets}}": "{{targets}} द्वारा अभी भी उपयोग में",
@@ -347,7 +344,6 @@
   "OpenClaw config": "OpenClaw कॉन्फ़िग",
   "Delete {{name}}?": "{{name}} हटाएँ?",
   "This removes the model from Gateway config and fallback lists, then restarts Gateway.": "यह मॉडल को Gateway कॉन्फ़िग और फ़ॉलबैक सूचियों से हटा देगा, फिर Gateway को पुनः प्रारंभ करेगा।",
-  "Enter valid non-negative numbers.": "मान्य गैर-ऋणात्मक संख्याएँ दर्ज करें।",
   "Add fallback": "फ़ॉलबैक जोड़ें",
   "Tried in order when the default model fails.": "डिफ़ॉल्ट मॉडल विफल होने पर क्रम से आज़माए जाते हैं।",
   "Move up": "ऊपर ले जाएँ",
@@ -441,5 +437,6 @@
   "profile.auth.unsupported": "साइन इन समर्थित नहीं",
   "profile.auth.unknown": "प्रमाणीकरण अज्ञात",
   "profile.hours": "{{count}} घंटे की अवधि",
-  "profile.days": "{{count}} दिन की अवधि"
+  "profile.days": "{{count}} दिन की अवधि",
+  "Memory & files": "मेमोरी और फ़ाइलें"
 }

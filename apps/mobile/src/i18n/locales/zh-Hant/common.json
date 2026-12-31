@@ -283,5 +283,18 @@
   "Next": "下一步",
   "Desktop app": "桌面版",
   "Command line": "命令列",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "You can keep writing. Messages are sent as soon as it is back.": "可以先寫著，恢復後會自動送出。",
+  "{{product}} is not running": "{{product}} 沒在執行",
+  "Computer is offline": "電腦不在線",
+  "Last seen {{time}}": "上次在線 {{time}}",
+  "Could not reach the computer": "沒連上電腦",
+  "If it is awake, restart Clawket on it. If that does not help, pair again.": "如果電腦醒著，就重新啟動電腦上的 Clawket。還是不行就重新配對。",
+  "Open {{product}} on the computer. This page connects by itself.": "在電腦上打開 {{product}}，這裡會自己連上。",
+  "Phone is offline": "手機沒有網路",
+  "The computer is on, but {{product}} is not running": "電腦在線，但 {{product}} 沒在執行",
+  "The computer may be off, asleep or without internet. Wake it and check.": "電腦可能關了、睡著了或沒有網路，喚醒它看一下。",
+  "To stay reachable, stop it from going to sleep on its own.": "想隨時連得上，就別讓電腦自動睡眠。",
+  "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "打開 Wi‑Fi 或行動數據，Clawket 會自己接上。",
+  "Wake the computer and check that it is on the internet.": "喚醒電腦，看看它有沒有連上網路。"
 }

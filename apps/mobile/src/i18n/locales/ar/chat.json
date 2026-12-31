@@ -612,5 +612,19 @@
   "Worked {{time}}": "عمل لمدة {{time}}",
   "System event": "حدث نظام",
   "Earlier steps are in older messages": "الخطوات الأقدم موجودة في رسائل أقدم",
-  "This Agent does not support {{command}}.": "هذا الوكيل لا يدعم {{command}}."
+  "This Agent does not support {{command}}.": "هذا الوكيل لا يدعم {{command}}.",
+  "{{count}} failed": "فشلت {{count}}",
+  "{{title}}: {{result}}": "{{title}}: {{result}}",
+  "all done": "نجحت كلها",
+  "Ran {{count}} scheduled tasks overnight, {{result}}": "المهام المجدولة خلال الليل: {{count}}، {{result}}",
+  "Ran {{count}} scheduled tasks, {{result}}": "المهام المجدولة: {{count}}، {{result}}",
+  "Scheduled · {{title}}": "مجدول · {{title}}",
+  "What can you help me with right now?": "بماذا يمكنك مساعدتي الآن؟",
+  "Send me a morning briefing every day at 8": "أرسل لي ملخصًا صباحيًا كل يوم في الساعة 8",
+  "See what I left unfinished on my computer": "انظر ما الذي لم أنهِه على جهاز الكمبيوتر",
+  "Sends right away": "يُرسل فورًا",
+  "Sends when connected": "يُرسل عند الاتصال",
+  "Sends when the computer is back": "يُرسل عند عودة الكمبيوتر",
+  "Shows each run": "يعرض كل تشغيل",
+  "Shows what to do": "يعرض ما يجب فعله"
 }

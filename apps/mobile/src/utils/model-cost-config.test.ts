@@ -1,9 +1,7 @@
 import {
-  areModelCostsEqual,
   buildAddModelPatch,
   buildBatchModelAllowlistPatch,
   buildModelAllowlistPatch,
-  buildModelCostPatch,
   hasConfiguredModel,
   hasExplicitModelAllowlist,
   isModelInAllowlist,
@@ -14,16 +12,7 @@ import {
   patchRewritesModelPolicyAllow,
   readModelPolicyAllow,
   resolveModelAllowlistMode,
-  resolveModelCostEditorState,
-  type ModelCostValue,
 } from './model-cost-config';
-
-const CATALOG_COST: ModelCostValue = {
-  input: 1.25,
-  output: 5,
-  cacheRead: 0.25,
-  cacheWrite: 1.5,
-};
 
 describe('model-cost-config', () => {
   it('lists explicit providers in sorted order', () => {
@@ -55,164 +44,6 @@ describe('model-cost-config', () => {
       { provider: 'anthropic', modelId: 'claude-sonnet-4-6', modelName: 'Claude Sonnet 4.6' },
       { provider: 'openai', modelId: 'gpt-5', modelName: 'GPT-5' },
     ]);
-  });
-
-  it('uses configured override when model exists in provider config', () => {
-    const state = resolveModelCostEditorState({
-      config: {
-        models: {
-          providers: {
-            openai: {
-              baseUrl: 'https://api.openai.com/v1',
-              models: [
-                {
-                  id: 'gpt-5',
-                  name: 'GPT-5',
-                  cost: CATALOG_COST,
-                },
-              ],
-            },
-          },
-        },
-      },
-      provider: 'openai',
-      modelId: 'gpt-5',
-      catalogCost: null,
-    });
-
-    expect(state).toEqual({
-      editable: true,
-      hasExistingOverride: true,
-      source: 'configured',
-      cost: CATALOG_COST,
-    });
-  });
-
-  it('falls back to catalog cost for configured provider without explicit model override', () => {
-    const state = resolveModelCostEditorState({
-      config: {
-        models: {
-          providers: {
-            openai: {
-              baseUrl: 'https://api.openai.com/v1',
-              models: [],
-            },
-          },
-        },
-      },
-      provider: 'openai',
-      modelId: 'gpt-5',
-      catalogCost: CATALOG_COST,
-    });
-
-    expect(state).toEqual({
-      editable: true,
-      hasExistingOverride: false,
-      source: 'catalog',
-      cost: CATALOG_COST,
-    });
-  });
-
-  it('blocks editing when provider is not explicitly configured', () => {
-    const state = resolveModelCostEditorState({
-      config: {
-        models: {
-          providers: {},
-        },
-      },
-      provider: 'openai',
-      modelId: 'gpt-5',
-      catalogCost: CATALOG_COST,
-    });
-
-    expect(state).toEqual({
-      editable: false,
-      hasExistingOverride: false,
-      source: 'catalog',
-      blockReason: 'provider_missing',
-      cost: CATALOG_COST,
-    });
-  });
-
-  it('builds a minimal merge patch for an existing model', () => {
-    const patch = buildModelCostPatch({
-      config: {
-        models: {
-          providers: {
-            openai: {
-              baseUrl: 'https://api.openai.com/v1',
-              models: [{ id: 'gpt-5', name: 'GPT-5' }],
-            },
-          },
-        },
-      },
-      provider: 'openai',
-      modelId: 'gpt-5',
-      modelName: 'GPT-5',
-      cost: CATALOG_COST,
-    });
-
-    expect(patch).toEqual({
-      models: {
-        providers: {
-          openai: {
-            models: [
-              {
-                id: 'gpt-5',
-                cost: CATALOG_COST,
-              },
-            ],
-          },
-        },
-      },
-    });
-  });
-
-  it('adds the name when creating a new model override in an existing provider', () => {
-    const patch = buildModelCostPatch({
-      config: {
-        models: {
-          providers: {
-            openai: {
-              baseUrl: 'https://api.openai.com/v1',
-              models: [],
-            },
-          },
-        },
-      },
-      provider: 'openai',
-      modelId: 'gpt-5',
-      modelName: 'GPT-5',
-      cost: CATALOG_COST,
-    });
-
-    expect(patch).toEqual({
-      models: {
-        providers: {
-          openai: {
-            models: [
-              {
-                id: 'gpt-5',
-                name: 'GPT-5',
-                cost: CATALOG_COST,
-              },
-            ],
-          },
-        },
-      },
-    });
-  });
-
-  it('refuses to build a patch when provider config is missing', () => {
-    const patch = buildModelCostPatch({
-      config: { models: { providers: {} } },
-      provider: 'openai',
-      modelId: 'gpt-5',
-      modelName: 'GPT-5',
-      cost: CATALOG_COST,
-    });
-
-    expect(patch).toBeNull();
   });
 
   it('detects whether a model already exists in the explicit provider config', () => {
@@ -473,11 +304,6 @@ describe('model-cost-config', () => {
         { provider: 'openai', modelId: 'gpt-5', enabled: true },
       ],
     })).toBeNull();
-  });
-
-  it('compares model costs exactly', () => {
-    expect(areModelCostsEqual(CATALOG_COST, { ...CATALOG_COST })).toBe(true);
-    expect(areModelCostsEqual(CATALOG_COST, { ...CATALOG_COST, output: 6 })).toBe(false);
   });
 });
 

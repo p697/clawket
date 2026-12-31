@@ -9,7 +9,6 @@ import { ModelHealthSheet } from './ModelHealthSheet';
 import type {
   AgentAdapter,
   AgentDescriptor,
-  ModelCost,
   ModelDeletionPreview,
 } from '@clawket/agent-protocol';
 import type { RootStackParamList } from '../../navigation/root-stack';
@@ -63,11 +62,10 @@ import {
   type ModelsDraft,
 } from './models-model';
 
-type Busy = 'save' | 'select' | 'add' | 'delete' | 'cost' | null;
+type Busy = 'save' | 'select' | 'add' | 'delete' | null;
 type Confirmation =
   | { kind: 'save' }
   | { kind: 'add'; group: AgentModelGroup; modelId: string; modelName: string }
-  | { kind: 'cost'; row: AgentModelRow; cost: ModelCost }
   | { kind: 'delete'; row: AgentModelRow }
   | null;
 
@@ -144,10 +142,6 @@ export function ModelsScreen({
   const orderedGroups = useMemo(() => sortDefaultProviderFirst(groups), [groups]);
   const allGroups = useMemo(() => buildAgentModelGroups(bundle), [bundle]);
   const detailRow = useMemo(() => findModelRow(allGroups, detailKey), [allGroups, detailKey]);
-  const detailGroup = useMemo(
-    () => allGroups.find((group) => group.provider === detailRow?.provider) ?? null,
-    [allGroups, detailRow],
-  );
   const providerGroup = useMemo(
     () => allGroups.find((group) => group.provider === providerSlug) ?? null,
     [allGroups, providerSlug],
@@ -314,27 +308,6 @@ export function ModelsScreen({
     void load(true);
   }, [load, operations, runWrite, scope, t]);
 
-  const saveCost = useCallback(async (row: AgentModelRow, cost: ModelCost) => {
-    if (!operations?.setCost) return;
-    const previous = row.model.cost;
-    analyticsEvents.modelCostSaveTapped({
-      provider: row.provider,
-      has_existing_override: 'costOverridden' in row.model && row.model.costOverridden,
-      changed_field_count: (['input', 'output', 'cacheRead', 'cacheWrite'] as const)
-        .filter((field) => (previous?.[field] ?? 0) !== cost[field]).length,
-      source: 'model_sheet',
-    });
-    const done = await runWrite(
-      'cost',
-      () => operations.setCost!({ provider: row.provider, modelId: row.id, modelName: row.name, cost }),
-      setSheetError,
-      t('Save failed', { ns: 'settings' }),
-    );
-    if (!done || activeScope.current !== scope) return;
-    setDetailKey(null);
-    void load(true);
-  }, [load, operations, runWrite, scope, t]);
-
   const deleteModel = useCallback(async (row: AgentModelRow) => {
     if (!operations?.deleteModel) return;
     analyticsEvents.modelDeleteTapped({
@@ -359,9 +332,8 @@ export function ModelsScreen({
     if (!request) return;
     if (request.kind === 'save') void save();
     else if (request.kind === 'add') void addModel(request.group, request.modelId, request.modelName);
-    else if (request.kind === 'cost') void saveCost(request.row, request.cost);
     else void deleteModel(request.row);
-  }, [addModel, confirmation, deleteModel, save, saveCost]);
+  }, [addModel, confirmation, deleteModel, save]);
 
   const toggleEnabled = useCallback((row: AgentModelRow, enabled: boolean) => {
     requirePro(() => {
@@ -381,7 +353,6 @@ export function ModelsScreen({
   const canSave = manage && Boolean(operations?.saveCatalog);
   const canAdd = manage && Boolean(operations?.addModel);
   const canDelete = manage && Boolean(operations?.deleteModel);
-  const canEditCost = manage && Boolean(operations?.setCost);
   const confirmationDestructive = confirmation?.kind === 'delete';
 
   return (
@@ -555,7 +526,6 @@ export function ModelsScreen({
       <ModelDetailSheet
         visible={detailRow !== null}
         row={detailRow}
-        group={detailGroup}
         mode={bundle?.mode ?? 'select'}
         online={online}
         dirty={dirty}
@@ -563,7 +533,6 @@ export function ModelsScreen({
         deletion={deletion}
         error={sheetError}
         canDelete={canDelete}
-        canEditCost={canEditCost}
         canSelectCurrent={canSelectCurrent}
         onClose={() => setDetailKey(null)}
         onSetDefault={(row) => {
@@ -579,7 +548,6 @@ export function ModelsScreen({
             : addDraftFallback(draft, row.reference)));
           setDetailKey(null);
         })}
-        onSaveCost={(row, cost) => requirePro(() => setConfirmation({ kind: 'cost', row, cost }))}
         onDelete={(row) => requirePro(() => setConfirmation({ kind: 'delete', row }))}
       />
 
