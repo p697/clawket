@@ -197,7 +197,8 @@ describe('registry worker', () => {
     const pageRes = await fetchHandler(new Request(created.pairingUrl), env);
     expect(pageRes.status).toBe(200);
     const page = await pageRes.text();
-    expect(page).toContain('Connect to Studio Mac');
+    expect(page).toContain('Studio Mac');
+    expect(page).not.toContain(shortCodeHash);
     expect(page).not.toContain(registered.accessCode);
 
     const claimRes = await fetchHandler(new Request('https://registry.example.com/v1/pair/claim', {

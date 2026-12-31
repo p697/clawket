@@ -119,7 +119,7 @@ export async function loadGatewayOwner(runtime: RelayRuntime): Promise<void> {
     runtime.owner = null;
     return;
   }
-  runtime.owner = { principalId, seenAt };
+  runtime.owner = { principalId, seenAt, ...(typeof raw?.closedAt === 'number' ? { closedAt: raw.closedAt } : {}) };
   runtime.ownerTouchedAt = seenAt;
 }
 
@@ -135,6 +135,17 @@ export async function touchGatewayOwner(runtime: RelayRuntime, principalId: stri
   await runtime.state.storage.put(GATEWAY_OWNER_KEY, {
     [runtime.policy.principalRecordField]: principalId,
     seenAt: now,
+  });
+}
+
+/** One write per close, only when no live path already refreshed the lease record. */
+export async function recordOwnerClosed(runtime: RelayRuntime, closedAt: number): Promise<void> {
+  if (!runtime.owner) return;
+  runtime.owner = { ...runtime.owner, closedAt };
+  await runtime.state.storage.put(GATEWAY_OWNER_KEY, {
+    [runtime.policy.principalRecordField]: runtime.owner.principalId,
+    seenAt: runtime.owner.seenAt,
+    closedAt,
   });
 }
 

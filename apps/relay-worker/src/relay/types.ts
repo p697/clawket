@@ -68,6 +68,8 @@ export type SocketAttachment = {
   /** One-way authenticated token fingerprint for capacity/revocation; never log it. */
   credentialHash?: string;
   capabilities?: string[];
+  /** The client asked with `presence=1` to be told whether its computer is there. */
+  presence?: true;
   lastPongAt?: number;
   /** Bounded legacy owner contention evidence; no identities or payloads. */
   ownerContention?: { lastAttemptAt: number; probeAt?: number; ackAt?: number };
@@ -121,6 +123,8 @@ export type PairBridgeRecord = PairRecord & { bridgeId: string };
 export type OwnerRecord = {
   principalId: string;
   seenAt: number;
+  /** Close observed only after hibernation. Kept apart from `seenAt`, which decides the owner lease. */
+  closedAt?: number;
 };
 
 export type GatewayOwnerRecord = { gatewayId: string; seenAt: number };

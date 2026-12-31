@@ -13,6 +13,14 @@ Read this before changing the area it covers. Paths in backticks are relative to
 5. Negotiated `relay.client-ping.v1` lets a current authenticated full client prove same-socket Relay reachability with a bounded nonce echo; it is not backend health. Keep it separate from legacy `client_pong` acknowledgements and their three-interval expiry floor. Persist only the echo rate budget through hibernation, preserve routing markers, and never answer or forward these controls from owners, channels, restricted pairing or retired clients.
 5. `relay.owner-pong.v1` is an opt-in same-socket Bridge roundtrip fallback after a missing WebSocket pong. Advertise it only in authenticated `relay.ready` for owners/channels that requested it; preserve legacy ready frames and owner leases. Reserve `relay.ready` / `relay.owner-ping` / `relay.owner-pong` before forwarding, after client admission. Echo only valid 32-lowercase-hex nonces from the current authenticated owner/channel, with a hibernation-safe per-socket rate limit; never relay these controls to another peer or log/persist nonces.
 
+## Computer presence
+
+A full client that connects with `presence=1` receives `{"type":"control","event":"owner_presence","online":<bool>,"lastSeenAt":<ms>}` behind the control prefix, once after the existing connect frames and again whenever the computer's owner socket comes or goes. `lastSeenAt` is absent while online or when unknown.
+
+1. A client that does not ask receives exactly the bytes it did before; `tests/compat` replays this. Restricted pairing sockets never receive it, and no peer may send it.
+2. When the owner leaves or is replaced, the frame precedes the existing `4011` close. If that close itself woke a hibernated room, or the Hermes watchdog gave up on a silent computer whose close has not arrived yet, the frame is sent without closing clients.
+3. The time is the owner lease already written at most every five seconds, or the recorded close; presence adds no other storage write and never extends the lease. Never log it.
+
 ## Relay Hibernation Rule
 
 Active client routing must survive Durable Object hibernation through WebSocket attachments. Rehydrate only authenticated full-client sockets; never promote restricted pairing sockets or guess between ambiguous clients. Preserve routing markers when updating heartbeat or handshake attachments. Cover both backend policies with memory-discard recovery tests. Origin-routed RPCs also persist bounded request IDs/expiry on the current full-client socket before forwarding. Unknown, expired, ambiguous or replaced response origins must not fall back to the active device; capacity or attachment failures reject before dispatch. Keep OpenClaw legacy routing unchanged.
