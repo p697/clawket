@@ -108,6 +108,16 @@ test('offers one way back when every computer is away, held in place while it tr
   expect(view.queryByTestId('home-reconnect')).toBeNull();
 });
 
+test('with nobody to show yet it says why, and never for a coding Agent', () => {
+  const failure = { rows: [], state: 'offline' as const, connectionFailure: { name: 'Mac' } as RosterViewProps['connectionFailure'] };
+  const view = render(tree({ ...failure, activeConnectionId: 'codex' }, { facts: new Map([['desk', { items: [], down: 'starting' as const }]]) }));
+  expect(view.getByTestId('home-loading')).toBeTruthy();
+  view.rerender(tree({ ...failure, activeConnectionId: 'codex' }, { facts: new Map([['desk', { items: [], down: 'away' as const }]]) }));
+  expect(view.getByText('Your computers are offline')).toBeTruthy();
+  view.rerender(tree(failure));
+  expect(view.queryByTestId('home-loading') ?? view.queryByTestId('home-empty')).toBeNull();
+});
+
 test('a short wait shows nothing, a longer one the shape of what is coming', () => {
   jest.useFakeTimers();
   try {

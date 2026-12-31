@@ -27,7 +27,7 @@ import { RosterBanners, type RosterViewProps } from './RosterScreen';
 
 /** The first screen of 4.0: the user's assistants as people, and one line for the chats on the computers. */
 export function HomeView({ home, roster }: { home: HomeShell; roster: RosterViewProps }): React.JSX.Element {
-  const { rows, filters, state, connectionFailure, recovering = false, refreshing = false, selectedThread } = roster;
+  const { rows, filters, state, recovering = false, refreshing = false, selectedThread } = roster;
   const { facts, labels, computers, online } = home;
   const { t } = useTranslation('common');
   const { theme: { colors } } = useAppTheme();
@@ -70,7 +70,12 @@ export function HomeView({ home, roster }: { home: HomeShell; roster: RosterView
   };
 
   const isEmpty = people.length === 0;
-  const isWaiting = isEmpty && !connectionFailure && (state === 'loading' || recovering);
+  // A coding Agent that cannot be reached is the business of the page behind its line.
+  const failure = roster.activeConnectionId && facts.has(roster.activeConnectionId) ? roster.connectionFailure : undefined;
+  const downs = [...facts.values()].map(({ down }) => down);
+  const isUnreachable = downs.length > 0 && downs.every((down) => down && down !== 'starting');
+  const isWaiting = isEmpty && !failure && !isUnreachable && (state === 'loading' || recovering || downs.includes('starting'));
+  const reconnect = (isAway: boolean) => <Reconnect isAway={isAway} recovering={recovering} onReconnect={roster.onReconnect ?? roster.onRefresh} />;
   return (
     <View testID="home" onTouchStart={roster.onReviewInteraction} style={[styles.screen, { backgroundColor: colors.canvasGrouped }]}>
       <ScrollView
@@ -99,15 +104,15 @@ export function HomeView({ home, roster }: { home: HomeShell; roster: RosterView
         </View>
         <RosterBanners state={state} graceBanner={roster.graceBanner} onGraceAction={roster.onGraceAction} onOpenPro={roster.onOpenPro} />
         {isWaiting ? <Placeholder />
-          : isEmpty ? connectionFailure ? <ConnectionUnavailable {...connectionFailure} compact testID="roster-connection-unavailable" />
-            : <Nobody />
+          : isEmpty ? failure ? <ConnectionUnavailable {...failure} compact testID="roster-connection-unavailable" />
+            : isUnreachable ? reconnect(true) : <Nobody />
             : <View testID="home-assistants" style={[styles.card, { backgroundColor: colors.surfaceFloating }]}>{people.map(renderRow)}</View>}
         {computers ? (
           <Animated.View layout={LinearTransition.duration(Motion.duration.normal)} style={styles.card}>
             <ComputerChatsRow chats={computers} time={timeOf(computers.lastAt)} onPress={home.onOpenComputers} />
           </Animated.View>
         ) : null}
-        {mood.kind === 'away' && !isEmpty ? <Reconnect isAway={isAwayTogether} recovering={recovering} onReconnect={roster.onReconnect ?? roster.onRefresh} /> : null}
+        {mood.kind === 'away' ? reconnect(isAwayTogether) : null}
       </ScrollView>
       <FloatingButton
         testID="roster-add"
