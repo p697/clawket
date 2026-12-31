@@ -40,6 +40,11 @@ const mockSetAccentId = jest.fn();
 const mockSaveBundledImage = jest.fn();
 const mockSetStringAsync = jest.fn();
 
+// Whole pages with sample content; each has its own test.
+jest.mock('./SampleScenes', () => ({
+  SampleSceneRows: ({ onOpen }: { onOpen: (scene: string) => void }) => require('react').createElement('SampleSceneRows', { onOpen }),
+  SampleScenePage: (props: Record<string, unknown>) => require('react').createElement('SampleScenePage', props),
+}));
 jest.mock('../../../assets/wechat-group-qr.jpg', () => 1);
 
 jest.mock('react-native', () => {
