@@ -130,13 +130,16 @@
     "brace-expansion@>=5 <6": "5.0.12",
     "browserslist": "4.28.9",
     "cross-spawn@>=7 <8": "7.1.2",
+    "css-select": "7.0.0",
     "form-data": "4.0.6",
-    "js-yaml@<4": "3.15.2",
+    "js-yaml@<4": "3.15.3",
     "lodash": "4.18.1",
+    "node-forge": "1.7.0",
+    "parse5": "8.1.1",
     "shell-quote": "1.11.0",
     "source-map-js": "1.2.2",
-    "ws@>=7 <8": "7.5.15",
-    "ws@>=8 <9": "8.23.2"
+    "ws@>=7 <8": "7.5.16",
+    "ws@>=8 <9": "8.23.4"
   },
   "expo": {
     "autolinking": {
