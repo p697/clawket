@@ -23,3 +23,7 @@ The fixed tarball is 1,034,659 bytes with SHA-256 `4089e08dd8378284f036cfd7868bc
 - Four OpenClaw and Hermes release-matrix cases passed across seven phases on the current production Workers.
 - A clean installation resolved `ws@8.23.4` and its audit found no vulnerabilities. The repository audit still reports advisories in `node-forge`, `parse5`, `domutils` and `js-yaml`, which only the desktop app, the phone app and test tools use.
 - An update from the published 3.1.25 with a local Pi pairing replaced the running Bridge, kept the pairing unchanged and left no process after `stop`.
+
+## Publication
+
+npm published `@p697/clawket@3.1.26` to `latest` on 2027-01-01. The public tarball matched the candidate byte for byte, and a fresh install from the registry ran the CLI with no audit findings. The published 3.1.25 updated itself to it with `clawket update` on an isolated home and kept its pairing. The registry listed the version several minutes before it served the tarball, so an install with `@latest` failed in between. The phone app still pins 3.1.25 in `PAIRING_CLI_VERSION`.
