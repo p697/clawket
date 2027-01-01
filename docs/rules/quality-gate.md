@@ -27,6 +27,8 @@ Windows ACL assertions must fail on command/module errors or missing paths. When
 
 Keep the root Vitest worker pool pinned to patched `tinypool` 2.1.2, compatible with the repository’s Node 22 baseline, and root/standalone Mobile source maps pinned to `source-map-js` 1.2.2. Audit both lockfiles; preserve existing approved exceptions without broad suppression.
 
+Both install entry points override node-forge, parse5, css-select (which carries domutils) and the 3.x `js-yaml` and 7.x/8.x `ws` lines to patched releases: see [the 2027-01-01 review](../ci.md#independent-dependency-security-review).
+
 Keep shell-quote pinned to patched 1.11.0 in both install entry points, and in the root overrides the Claude Agent SDK's MCP SDK peer pinned to patched 1.32.2 and ts-jest's handlebars to patched 4.7.10.
 
 Keep Wrangler on a security-patched v4 release (current minimum 4.153.0, the first whose Miniflare pins patched sharp 0.35.5 and undici 7.30.1) with its matching Miniflare/workerd dependencies. Do not force a transitive native override to hide an audit finding; validate the resolved lockfile with both dependency audits and v1 replay after toolchain changes.
